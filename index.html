@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LLM Prompt Cost & Token Dashboard | Daily App</title>
+    <meta name="description" content="Calculate and visualize the estimated token cost of your AI prompts across multiple LLM providers.">
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: rgba(30, 41, 59, 0.7);
+            --border-color: rgba(255, 255, 255, 0.1);
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+            --accent-primary: #3b82f6;
+            --accent-glow: rgba(59, 130, 246, 0.5);
+            --premium-gradient: linear-gradient(135deg, #f59e0b, #ec4899);
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', -apple-system, sans-serif; }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2rem;
+            background-image: 
+                radial-gradient(circle at 15% 50%, rgba(59, 130, 246, 0.15), transparent 25%),
+                radial-gradient(circle at 85% 30%, rgba(236, 72, 153, 0.15), transparent 25%);
+        }
+
+        .container {
+            width: 100%;
+            max-width: 1000px;
+            display: grid;
+            gap: 2rem;
+        }
+
+        header { text-align: center; margin-bottom: 1rem; }
+        h1 { font-size: 2.5rem; font-weight: 800; background: linear-gradient(to right, #60a5fa, #a78bfa); -webkit-background-clip: text; color: transparent; margin-bottom: 0.5rem; }
+        header p { color: var(--text-secondary); }
+
+        .glass-panel {
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 30px rgba(0, 0, 0, 0.1);
+            transition: transform 0.3s ease, box-shadow 0.3s ease;
+        }
+
+        .glass-panel:hover { transform: translateY(-2px); box-shadow: 0 8px 40px rgba(0, 0, 0, 0.2); }
+
+        .input-group { display: flex; flex-direction: column; gap: 0.75rem; }
+        .input-group label { font-weight: 600; color: #cbd5e1; }
+        
+        textarea {
+            width: 100%;
+            height: 150px;
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 1rem;
+            color: var(--text-primary);
+            font-size: 1rem;
+            resize: vertical;
+            outline: none;
+            transition: border-color 0.3s;
+        }
+        textarea:focus { border-color: var(--accent-primary); box-shadow: 0 0 0 3px var(--accent-glow); }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+
+        .stat-card {
+            background: rgba(255, 255, 255, 0.03);
+            border-radius: 8px;
+            padding: 1rem;
+            text-align: center;
+            border: 1px solid rgba(255, 255, 255, 0.05);
+        }
+        .stat-val { font-size: 2rem; font-weight: 700; color: #fff; margin-bottom: 0.25rem; }
+        .stat-label { font-size: 0.875rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 1px; }
+
+        .models-container { margin-top: 2rem; }
+        .model-list { display: flex; flex-direction: column; gap: 1rem; margin-top: 1rem; }
+        
+        .model-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 1rem;
+            background: rgba(0,0,0,0.2);
+            border-radius: 8px;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .model-info { z-index: 1; }
+        .model-info h3 { font-size: 1.1rem; margin-bottom: 0.25rem; }
+        .model-info p { font-size: 0.8rem; color: var(--text-secondary); }
+        .model-cost { z-index: 1; font-weight: 700; font-size: 1.25rem; text-align: right; }
+        
+        /* Progress bar representation of cost */
+        .cost-bar {
+            position: absolute;
+            top: 0; left: 0; bottom: 0;
+            background: rgba(59, 130, 246, 0.1);
+            z-index: 0;
+            transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        /* Monetization Area */
+        .monetization-slot {
+            margin-top: 3rem;
+            text-align: center;
+            padding: 2rem;
+            border-radius: 16px;
+            background: linear-gradient(to right, rgba(15,23,42,0.8), rgba(15,23,42,0.8));
+            border: 1px dashed rgba(245, 158, 11, 0.4);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .monetization-slot::before {
+            content: '';
+            position: absolute;
+            top: -50%; left: -50%; width: 200%; height: 200%;
+            background: conic-gradient(transparent, rgba(236, 72, 153, 0.1), transparent 30%);
+            animation: rotate 10s linear infinite;
+            z-index: 0;
+        }
+
+        @keyframes rotate { 100% { transform: rotate(360deg); } }
+
+        .premium-btn {
+            background: var(--premium-gradient);
+            color: white;
+            border: none;
+            padding: 0.75rem 2rem;
+            border-radius: 9999px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(236, 72, 153, 0.3);
+            position: relative;
+            z-index: 1;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .premium-btn:hover { transform: scale(1.05); box-shadow: 0 6px 20px rgba(236, 72, 153, 0.5); }
+        .slot-title { position: relative; z-index: 1; margin-bottom: 1rem; color: #fcd34d; font-weight: bold; }
+
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <header>
+            <h1>LLM Token & Cost Forecaster</h1>
+            <p>Paste your prompt to instantly estimate tokens and compare costs across leading AI models.</p>
+        </header>
+
+        <section class="glass-panel">
+            <div class="input-group">
+                <label for="prompt">Your Prompt</label>
+                <textarea id="prompt" placeholder="Enter your system prompt or user query here to calculate costs... Try pasting a large document to see the difference!"></textarea>
+            </div>
+
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-val" id="char-count">0</div>
+                    <div class="stat-label">Characters</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-val" id="word-count">0</div>
+                    <div class="stat-label">Words</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-val" style="color: #60a5fa;" id="token-count">0</div>
+                    <div class="stat-label">Est. Tokens</div>
+                </div>
+            </div>
+        </section>
+
+        <section class="glass-panel models-container">
+            <h2>Estimated Cost per 1,000 Executions</h2>
+            <div class="model-list" id="model-list">
+                <!-- Populated by JS -->
+            </div>
+        </section>
+
+        <section class="monetization-slot">
+            <h3 class="slot-title">Professional Mode</h3>
+            <p style="color: var(--text-secondary); margin-bottom: 1.5rem; position: relative; z-index:1;">Unlock API-key based precise counting, PDF uploads, and historical cost tracking.</p>
+            <button class="premium-btn">Upgrade to Premium - $4.99/mo</button>
+        </section>
+    </div>
+
+    <script>
+        // Pricing data (per 1M input tokens in USD, roughly reflecting 2026/2024 pricing models)
+        const models = [
+            { id: 'gpt4o', name: 'GPT-4o (OpenAI)', pricePer1M: 5.00, color: '#10a37f' },
+            { id: 'claude3opus', name: 'Claude 3 Opus (Anthropic)', pricePer1M: 15.00, color: '#d97757' },
+            { id: 'claude3haiku', name: 'Claude 3 Haiku (Anthropic)', pricePer1M: 0.25, color: '#e5a58e' },
+            { id: 'gemini15pro', name: 'Gemini 1.5 Pro (Google)', pricePer1M: 3.50, color: '#4285f4' },
+            { id: 'llama3', name: 'Llama 3 70B (Local/Ollama)', pricePer1M: 0.00, color: '#f59e0b' } // Representing free local execution
+        ];
+
+        const promptInput = document.getElementById('prompt');
+        const charCountEl = document.getElementById('char-count');
+        const wordCountEl = document.getElementById('word-count');
+        const tokenCountEl = document.getElementById('token-count');
+        const modelListEl = document.getElementById('model-list');
+
+        function formatCurrency(val) {
+            return val === 0 ? "Free" : "$" + val.toFixed(4);
+        }
+
+        function renderModels() {
+            modelListEl.innerHTML = models.map(m => `
+                <div class="model-item" id="item-${m.id}">
+                    <div class="cost-bar" id="bar-${m.id}"></div>
+                    <div class="model-info">
+                        <h3>${m.name}</h3>
+                        <p>$${m.pricePer1M.toFixed(2)} per 1M tokens</p>
+                    </div>
+                    <div class="model-cost" id="cost-${m.id}">$0.0000</div>
+                </div>
+            `).join('');
+        }
+
+        function calculate() {
+            const text = promptInput.value;
+            const chars = text.length;
+            const words = text.trim() === '' ? 0 : text.trim().split(/\s+/).length;
+            
+            // Heuristic algorithm: roughly 4 chars per token for English
+            const estTokens = Math.ceil(chars / 4);
+
+            charCountEl.textContent = chars.toLocaleString();
+            wordCountEl.textContent = words.toLocaleString();
+            tokenCountEl.textContent = estTokens.toLocaleString();
+
+            // Calculate cost for 1,000 executions to make numbers readable
+            const executions = 1000;
+            
+            // Find max cost for relative bar width
+            let maxCost = 0;
+            models.forEach(m => {
+                const cost = (estTokens / 1_000_000) * m.pricePer1M * executions;
+                if(cost > maxCost) maxCost = cost;
+            });
+
+            models.forEach(m => {
+                const cost = (estTokens / 1_000_000) * m.pricePer1M * executions;
+                document.getElementById(`cost-${m.id}`).textContent = formatCurrency(cost);
+                
+                const bar = document.getElementById(`bar-${m.id}`);
+                const widthPercent = maxCost === 0 ? 0 : (cost / maxCost) * 100;
+                bar.style.width = widthPercent + '%';
+                // Slight tint based on brand color
+                bar.style.background = m.pricePer1M === 0 
+                    ? 'rgba(245, 158, 11, 0.15)' 
+                    : `linear-gradient(90deg, rgba(255,255,255,0.05) 0%, ${m.color}80 100%)`;
+            });
+        }
+
+        // Init
+        renderModels();
+        
+        promptInput.addEventListener('input', calculate);
+
+        // Pre-fill demo
+        promptInput.value = "You are an expert AI agent designed to help developers fix critical vulnerabilities in large, monolithic Node.js applications. Your job is to analyze the following 50,000 lines of legacy code and identify all security risks. Explain step-by-step how to patch them.";
+        calculate();
+
+    </script>
+</body>
+</html>
